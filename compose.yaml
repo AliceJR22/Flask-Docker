@@ -1,0 +1,13 @@
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      EXPERTS_DATABASE: /data/experts.sqlite3
+    volumes:
+      - experts-data:/data
+    restart: unless-stopped
+
+volumes:
+  experts-data:
