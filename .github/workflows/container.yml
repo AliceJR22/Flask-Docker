@@ -1,0 +1,83 @@
+name: Test and publish container
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run unit tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s tests -v
+
+      - name: Build container image
+        run: docker build --tag flask-docker:test .
+
+      - name: Run container and check HTTP response
+        run: |
+          docker run --detach --name flask-docker-test --publish 5000:5000 flask-docker:test
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:5000/; then
+              echo "Flask returned HTTP 200."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs flask-docker-test
+          exit 1
+
+      - name: Stop test container
+        if: always()
+        run: |
+          docker stop flask-docker-test 2>/dev/null || true
+          docker rm flask-docker-test 2>/dev/null || true
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build container image
+        run: docker build --tag flask-docker:publish .
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish image to GHCR
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag flask-docker:publish "$IMAGE:latest"
+          docker tag flask-docker:publish "$IMAGE:${GITHUB_SHA}"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:${GITHUB_SHA}"
