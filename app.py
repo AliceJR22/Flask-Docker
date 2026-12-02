@@ -35,7 +35,6 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config:
         app.config.update(test_config)
 
-    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     initialize_database(app.config["DATABASE"])
 
     @app.get("/")
